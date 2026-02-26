@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mind Monitor — EEG Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500&display=swap');
+  :root {
+    --bg: #0a0c10; --surface: #111318; --border: #1e2229; --text: #e8eaf0; --muted: #5a6070;
+    --delta: #6366f1; --theta: #22d3ee; --alpha: #4ade80; --beta: #f59e0b; --gamma: #f43f5e; --hr: #ec4899;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    background: var(--bg); color: var(--text); font-family: 'DM Sans', sans-serif;
+    min-height: 100vh; padding: 32px 24px;
+    background-image:
+      radial-gradient(ellipse 60% 40% at 20% 10%, rgba(99,102,241,0.07) 0%, transparent 70%),
+      radial-gradient(ellipse 50% 30% at 80% 80%, rgba(34,211,238,0.05) 0%, transparent 70%);
+  }
+  header { display:flex; align-items:flex-start; justify-content:space-between; margin-bottom:32px; flex-wrap:wrap; gap:16px; }
+  .title-block h1 { font-family:'Space Mono',monospace; font-size:clamp(1rem,3vw,1.4rem); font-weight:700; letter-spacing:-0.02em; }
+  .title-block p { font-size:0.75rem; color:var(--muted); margin-top:4px; font-family:'Space Mono',monospace; }
+  .meta-pills { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .pill { background:var(--surface); border:1px solid var(--border); border-radius:999px; padding:4px 12px; font-size:0.7rem; font-family:'Space Mono',monospace; color:var(--muted); }
+  .pill.warn { border-color:#f59e0b44; color:#f59e0b; }
+  .pill.good { border-color:#4ade8044; color:#4ade80; }
+
+  .kpi-row { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:12px; margin-bottom:24px; }
+  .kpi { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:16px; position:relative; overflow:hidden; }
+  .kpi::before { content:''; position:absolute; top:0; left:0; right:0; height:2px; background:var(--accent); }
+  .kpi-label { font-size:0.65rem; text-transform:uppercase; letter-spacing:0.1em; color:var(--muted); font-family:'Space Mono',monospace; margin-bottom:6px; }
+  .kpi-value { font-family:'Space Mono',monospace; font-size:1.35rem; font-weight:700; color:var(--accent); }
+  .kpi-unit { font-size:0.62rem; color:var(--muted); margin-top:2px; }
+
+  .charts-grid { display:grid; grid-template-columns:1fr; gap:20px; }
+  .chart-card { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:20px 20px 14px; }
+  .chart-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; flex-wrap:wrap; gap:10px; }
+  .chart-title { font-family:'Space Mono',monospace; font-size:0.72rem; font-weight:700; letter-spacing:0.05em; text-transform:uppercase; }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; }
+  .legend-item { display:flex; align-items:center; gap:6px; font-size:0.65rem; color:var(--muted); font-family:'Space Mono',monospace; }
+  .legend-dot { width:8px; height:8px; border-radius:50%; flex-shrink:0; }
+  canvas { width:100%!important; display:block; }
+
+  .two-col { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+  @media(max-width:600px){ .two-col{grid-template-columns:1fr;} }
+
+  .band-bars { display:flex; flex-direction:column; gap:10px; margin-top:6px; }
+  .band-row { display:flex; align-items:center; gap:10px; }
+  .band-name { font-family:'Space Mono',monospace; font-size:0.65rem; width:46px; flex-shrink:0; color:var(--muted); }
+  .band-bar-bg { flex:1; height:8px; background:#0f1117; border-radius:5px; overflow:hidden; }
+  .band-bar-fill { height:100%; border-radius:5px; }
+  .band-val { font-family:'Space Mono',monospace; font-size:0.62rem; color:var(--muted); width:38px; text-align:right; flex-shrink:0; }
+
+  .blink-track { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:20px; margin-top:0; }
+  .blink-timeline { position:relative; height:28px; background:#0f1117; border-radius:8px; margin-top:12px; overflow:hidden; }
+  .blink-bar { position:absolute; top:4px; bottom:4px; width:3px; border-radius:2px; background:var(--gamma); opacity:0.8; }
+  .blink-labels { display:flex; justify-content:space-between; margin-top:6px; font-size:0.6rem; color:var(--muted); font-family:'Space Mono',monospace; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="title-block">
+    <h1>EEG · Mind Monitor</h1>
+    <p>2026-02-23 · 16:45:28 → 16:45:45 · Muse S-A83B</p>
+  </div>
+  <div class="meta-pills">
+    <span class="pill good">● Headband On</span>
+    <span class="pill good">● HSI ≈ 1 (excelente)</span>
+    <span class="pill warn">⚡ Bateria 11%</span>
+    <span class="pill">17s de sessão</span>
+  </div>
+</header>
+
+<div class="kpi-row">
+  <div class="kpi" style="--accent:var(--hr)"><div class="kpi-label">FC Média</div><div class="kpi-value">74</div><div class="kpi-unit">BPM</div></div>
+  <div class="kpi" style="--accent:var(--beta)"><div class="kpi-label">Beta</div><div class="kpi-value">0.46</div><div class="kpi-unit">dB médio (dom.)</div></div>
+  <div class="kpi" style="--accent:var(--alpha)"><div class="kpi-label">Alpha</div><div class="kpi-value">0.36</div><div class="kpi-unit">dB médio</div></div>
+  <div class="kpi" style="--accent:var(--delta)"><div class="kpi-label">Delta</div><div class="kpi-value">0.38</div><div class="kpi-unit">dB médio</div></div>
+  <div class="kpi" style="--accent:var(--gamma)"><div class="kpi-label">Piscadas</div><div class="kpi-value">5</div><div class="kpi-unit">detectadas</div></div>
+</div>
+
+<div class="charts-grid">
+  <div class="chart-card">
+    <div class="chart-header">
+      <span class="chart-title">Ondas Cerebrais ao Longo do Tempo</span>
+      <div class="legend">
+        <div class="legend-item"><div class="legend-dot" style="background:var(--delta)"></div>Delta</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--theta)"></div>Theta</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--alpha)"></div>Alpha</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--beta)"></div>Beta</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--gamma)"></div>Gamma</div>
+      </div>
+    </div>
+    <canvas id="bandChart" height="200"></canvas>
+  </div>
+
+  <div class="two-col">
+    <div class="chart-card">
+      <div class="chart-header"><span class="chart-title">Frequência Cardíaca</span></div>
+      <canvas id="hrChart" height="160"></canvas>
+    </div>
+    <div class="chart-card">
+      <div class="chart-header"><span class="chart-title">Média por Banda</span></div>
+      <div class="band-bars" id="bandBars"></div>
+    </div>
+  </div>
+
+  <div class="chart-card">
+    <div class="chart-header">
+      <span class="chart-title">Assimetria Frontal Alpha</span>
+      <div class="legend">
+        <div class="legend-item"><div class="legend-dot" style="background:#a78bfa"></div>AF7 esq.</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#fb923c"></div>AF8 dir.</div>
+      </div>
+    </div>
+    <canvas id="asymChart" height="140"></canvas>
+  </div>
+
+  <div class="blink-track">
+    <div class="chart-header" style="margin-bottom:0">
+      <span class="chart-title">Linha do Tempo — Piscadas</span>
+      <span class="pill">5 eventos · linhas vermelhas = piscada</span>
+    </div>
+    <div class="blink-timeline" id="blinkTimeline"></div>
+    <div class="blink-labels"><span>0s</span><span>4s</span><span>8s</span><span>12s</span><span>17s</span></div>
+  </div>
+</div>
+
+<script>
+const D = {"seconds":[0,1,2,3,4.1,5.1,6.1,7.1,8.1,9.2,10.2,11.2,12.2,13.2,14.2,15.2,16.3,17.3],"Delta":[0.262,0.239,0.274,0.35,0.373,0.589,0.34,0.35,0.282,0.377,0.352,0.397,0.646,0.177,0.425,0.593,0.429,0.35],"Theta":[0.088,0.027,0.2,0.323,0.285,0.265,0.224,0.089,-0.018,0.09,0.096,0.042,0.29,0.087,0.323,0.317,0.11,0.136],"Alpha":[0.34,0.339,0.46,0.435,0.417,0.515,0.45,0.32,0.135,0.125,0.13,0.171,0.526,0.44,0.499,0.515,0.355,0.368],"Beta":[0.524,0.488,0.523,0.542,0.559,0.606,0.508,0.453,0.367,0.39,0.392,0.399,0.353,0.357,0.463,0.494,0.391,0.503],"Gamma":[0.279,0.22,0.103,0.066,0.022,0.029,0.199,0.197,0.085,0.063,0.017,0.029,0.149,0.159,0.156,0.136,0.128,0.163],"heart_rate":[72.23,73.43,73.0,72.26,73.29,74.87,76.47,76.07,76.54,77.37,76.86,74.51,72.05,72.22,73.89,74.15,73.67,73.32],"Alpha_AF7":[0.132,0.089,-0.004,-0.175,-0.175,0.381,0.422,0.37,0.37,0.37,0.37,0.37,0.37,0.37,0.37,0.37,0.37,0.37],"Alpha_AF8":[0.164,0.107,0.369,0.478,0.407,0.244,0.346,0.324,0.284,0.244,0.263,0.429,0.384,0.294,0.44,0.566,0.493,0.084],"blinks":[1.6,3.5,8.9,9.5,13.3]};
+const labels = D.seconds.map(s=>s.toFixed(1)+'s');
+const tt = { backgroundColor:'#111318', borderColor:'#1e2229', borderWidth:1, titleFont:{family:"'Space Mono',monospace",size:10}, bodyFont:{family:"'Space Mono',monospace",size:10}, padding:10 };
+
+const blinkPlugin = { id:'blinks', afterDraw(chart){ const {ctx,chartArea,scales}=chart; D.blinks.forEach(sec=>{ const lbl=sec.toFixed(1)+'s'; const idx=labels.indexOf(lbl); if(idx<0)return; const x=scales.x.getPixelForTick ? scales.x.getPixelForValue(lbl) : scales.x.getPixelForValue(idx); ctx.save(); ctx.strokeStyle='rgba(244,63,94,0.4)'; ctx.setLineDash([3,4]); ctx.lineWidth=1.5; ctx.beginPath(); ctx.moveTo(x,chartArea.top); ctx.lineTo(x,chartArea.bottom); ctx.stroke(); ctx.restore(); }); }};
+
+// Band chart
+new Chart(document.getElementById('bandChart'), {
+  type:'line', plugins:[blinkPlugin],
+  data:{ labels, datasets:[
+    {label:'Delta',data:D.Delta,borderColor:'#6366f1',borderWidth:2,pointRadius:3,pointBackgroundColor:'#6366f1',tension:0.4,fill:false},
+    {label:'Theta',data:D.Theta,borderColor:'#22d3ee',borderWidth:2,pointRadius:3,pointBackgroundColor:'#22d3ee',tension:0.4,fill:false},
+    {label:'Alpha',data:D.Alpha,borderColor:'#4ade80',borderWidth:2,pointRadius:3,pointBackgroundColor:'#4ade80',tension:0.4,fill:false},
+    {label:'Beta', data:D.Beta, borderColor:'#f59e0b',borderWidth:2,pointRadius:3,pointBackgroundColor:'#f59e0b',tension:0.4,fill:false},
+    {label:'Gamma',data:D.Gamma,borderColor:'#f43f5e',borderWidth:2,pointRadius:3,pointBackgroundColor:'#f43f5e',tension:0.4,fill:false},
+  ]},
+  options:{ responsive:true, animation:{duration:1000}, plugins:{legend:{display:false},tooltip:{...tt,mode:'index',intersect:false}},
+    scales:{ x:{grid:{color:'#1e2229'},ticks:{color:'#5a6070',font:{family:"'Space Mono',monospace",size:9},maxTicksLimit:10}},
+             y:{grid:{color:'#1e2229'},ticks:{color:'#5a6070',font:{family:"'Space Mono',monospace",size:9}},title:{display:true,text:'dB',color:'#5a6070',font:{size:9}}} }}
+});
+
+// HR chart
+new Chart(document.getElementById('hrChart'), {
+  type:'line',
+  data:{ labels, datasets:[{label:'BPM',data:D.heart_rate,borderColor:'#ec4899',borderWidth:2,pointRadius:3,pointBackgroundColor:'#ec4899',tension:0.4,fill:true,
+    backgroundColor:(ctx)=>{ const g=ctx.chart.ctx.createLinearGradient(0,0,0,160); g.addColorStop(0,'rgba(236,72,153,0.22)'); g.addColorStop(1,'rgba(236,72,153,0)'); return g; }}]},
+  options:{ responsive:true, animation:{duration:1000}, plugins:{legend:{display:false},tooltip:{...tt}},
+    scales:{ x:{grid:{color:'#1e2229'},ticks:{color:'#5a6070',font:{size:8},maxTicksLimit:6}},
+             y:{min:68,max:80,grid:{color:'#1e2229'},ticks:{color:'#5a6070',font:{size:9}}} }}
+});
+
+// Asymmetry chart
+new Chart(document.getElementById('asymChart'), {
+  type:'line',
+  data:{ labels, datasets:[
+    {label:'AF7 esq.',data:D.Alpha_AF7,borderColor:'#a78bfa',borderWidth:2,pointRadius:3,pointBackgroundColor:'#a78bfa',tension:0.4,fill:false},
+    {label:'AF8 dir.',data:D.Alpha_AF8,borderColor:'#fb923c',borderWidth:2,pointRadius:3,pointBackgroundColor:'#fb923c',tension:0.4,fill:false},
+  ]},
+  options:{ responsive:true, animation:{duration:1000}, plugins:{legend:{display:false},tooltip:{...tt,mode:'index',intersect:false}},
+    scales:{ x:{grid:{color:'#1e2229'},ticks:{color:'#5a6070',font:{size:8},maxTicksLimit:10}},
+             y:{grid:{color:'#1e2229'},ticks:{color:'#5a6070',font:{size:9}}} }}
+});
+
+// Band bars
+const avgs = {Beta:0.462,Delta:0.378,Alpha:0.363,Theta:0.165,Gamma:0.122};
+const colors = {Delta:'#6366f1',Theta:'#22d3ee',Alpha:'#4ade80',Beta:'#f59e0b',Gamma:'#f43f5e'};
+const max = Math.max(...Object.values(avgs));
+document.getElementById('bandBars').innerHTML = Object.entries(avgs).map(([b,v])=>`
+  <div class="band-row">
+    <span class="band-name">${b}</span>
+    <div class="band-bar-bg"><div class="band-bar-fill" style="width:${(v/max*100).toFixed(1)}%;background:${colors[b]}"></div></div>
+    <span class="band-val">${v.toFixed(3)}</span>
+  </div>`).join('');
+
+// Blink timeline
+const tl = document.getElementById('blinkTimeline');
+D.blinks.forEach(sec=>{
+  const el=document.createElement('div'); el.className='blink-bar';
+  el.style.left=(sec/17.3*100)+'%'; el.title=sec.toFixed(1)+'s'; tl.appendChild(el);
+});
+</script>
+</body>
+</html>
